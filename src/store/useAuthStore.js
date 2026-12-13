@@ -1,11 +1,12 @@
 import { create } from "zustand";
-import { axiosInstance } from "../lib/axios.js";
+import {
+  axiosInstance,
+  getAuthToken,
+  setAuthToken,
+  SOCKET_URL,
+} from "../lib/axios.js";
 import toast from "react-hot-toast";
 import { io } from "socket.io-client";
-
-// Extract the base URL without the /api path
-const VITE_API_URL = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
-const BASE_URL = VITE_API_URL.replace(/\/api$/, "");
 
 export const useAuthStore = create((set, get) => ({
   authUser: null,
@@ -35,8 +36,9 @@ export const useAuthStore = create((set, get) => ({
   signup: async (data) => {
     set({ isSigningUp: true });
     try {
-      const res = await axiosInstance.post("/auth/signup", data);
-      set({ authUser: res.data });
+      const { token, ...user } = (await axiosInstance.post("/auth/signup", data)).data;
+      setAuthToken(token);
+      set({ authUser: user });
       toast.success("Account created successfully");
       get().connectSocket();
     } catch (error) {
@@ -49,8 +51,9 @@ export const useAuthStore = create((set, get) => ({
   login: async (data) => {
     set({ isLoggingIn: true });
     try {
-      const res = await axiosInstance.post("/auth/login", data);
-      set({ authUser: res.data });
+      const { token, ...user } = (await axiosInstance.post("/auth/login", data)).data;
+      setAuthToken(token);
+      set({ authUser: user });
       toast.success("Logged in successfully");
       setTimeout(() => {
         get().connectSocket();
@@ -65,6 +68,7 @@ export const useAuthStore = create((set, get) => ({
   logout: async () => {
     try {
       await axiosInstance.post("/auth/logout");
+      setAuthToken(null);
       set({ authUser: null });
       toast.success("Logged out successfully");
       get().disconnectSocket();
@@ -90,10 +94,10 @@ export const useAuthStore = create((set, get) => ({
     const { authUser } = get();
     if (!authUser || get().socket?.connected) return;
 
-    const socket = io(BASE_URL, {
+    const socket = io(SOCKET_URL, {
       withCredentials: true,
       transports: ["websocket", "polling"],
-      query: { userId: authUser._id },
+      auth: { token: getAuthToken() },
       reconnection: true,
       reconnectionAttempts: 5,
       reconnectionDelay: 1000,
@@ -112,10 +116,6 @@ export const useAuthStore = create((set, get) => ({
 
     socket.on("getOnlineUsers", (userIds) => {
       set({ onlineUsers: userIds });
-    });
-
-    socket.on("newMessage", (message) => {
-      // Handle new message here
     });
 
     socket.connect();
